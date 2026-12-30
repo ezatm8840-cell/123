@@ -379,7 +379,7 @@
     el.note.classList.toggle('is-on', showNote);
   }
 
-  function canSpeak() { return !!(synth && arVoice); }
+  function canSpeak() { return !!(synth && CONFIG.speakReplies); }
 
   function speak(text) {
     if (!CONFIG.speakReplies || !canSpeak() || !text) return;
@@ -387,12 +387,22 @@
     try {
       abortRecognition();      /* ما يسمعش نفسه وهو بيتكلم */
       synth.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      try { u.voice = arVoice; } catch (e) { /* لو الصوت مش قابل للتركيب، بنكمل باللغة */ }
+      /* كروم على أندرويد بيسكت لو نطقت على طول بعد cancel، فبنستنى لحظة */
+      setTimeout(function () { utter(text); }, 130);
+    } catch (e) { /* لو حصل أي مشكلة، الويدجت بيكمل عادي بالكتابة */ }
+  }
+
+  function utter(text) {
+    let started = false;
+    let u;
+    function build() {
+      u = new SpeechSynthesisUtterance(text);
+      if (arVoice) { try { u.voice = arVoice; } catch (e) {} }
       u.lang = (arVoice && arVoice.lang) || CONFIG.lang;
       u.rate = 1;
       u.pitch = 1;
       u.onstart = function () {
+        started = true;
         speakingNow = true;
         if (!loopOn) return;
         phase = 'speaking';
@@ -410,8 +420,24 @@
         if (!loopOn) return;
         scheduleListen();
       };
-      synth.speak(u);
-    } catch (e) { /* لو حصل أي مشكلة، الويدجت بيكمل عادي بالكتابة */ }
+    }
+    function fire() {
+      try {
+        if (synth.paused) synth.resume();
+        synth.speak(u);
+      } catch (e) {}
+    }
+    build();
+    fire();
+    /* لو مبدأش يتكلم خالص، بنجرب مرة تانية */
+    setTimeout(function () {
+      if (started) return;
+      try { synth.cancel(); } catch (e) {}
+      setTimeout(function () {
+        build();
+        fire();
+      }, 150);
+    }, 900);
   }
 
   function stopSpeaking() {
